@@ -1,78 +1,61 @@
 # Bloom Financial Communication
 
-Bloom · Phase 1 · Module 19 · API v1
+One discussion room for each company, with replies and search. Saved messages cannot be changed.
 
-Stores immutable messages in one shared team room per company with author, timestamp and optional reply. Readers can view all rooms. Editors and administrators can post. Replies require a saved parent in the same room. Use the gateway for human users so the server supplies the author. No external messaging is performed.
+It is one of the independent Bloom functions. It works alone, has no dependencies, and runs in any current browser and in Node 22.13 or newer.
 
-## Import from another project
+## Use it
 
-Run `python -m pip install .` in this checkout. The library requires Python 3.11+ and Pydantic. It imports no other Bloom repository.
+**In a browser.** Open `index.html` from any web host, including GitHub Pages. It starts with sample or bundled data. Records you add stay in that browser. On a phone, choose "Add to Home Screen" to keep it as an app. After the first visit it also opens without a connection.
 
-```python
-import json
-from importlib.resources import files
-from bloom_financial_communication import run, Record
-
-rows = json.loads(
-    files("bloom_financial_communication")
-    .joinpath("sample.json")
-    .read_text(encoding="utf-8")
-)
-print(run(rows))
-print(Record.model_json_schema())
-```
-
-Use `run(records)` with 1–5,000 dictionaries. It validates, normalizes timestamps, removes exact duplicates, orders by publication time and computes the summary. For updates to the same entity and UID, send one version per batch. No server or database is required for the Python call.
-
-## Standalone service
-
-In a fresh environment run `python -m pip install -r requirements.txt`, then `python -m unittest discover -s tests -v`. Start the service from this directory.
+**As a service**, when several devices should share the same data:
 
 ```sh
-export SERVICE_KEY="$(python -c 'import secrets;print(secrets.token_urlsafe(40))')"
-export DEMO=1
-export MODULE_DB=data/demo.db
-python -m bloom_financial_communication
+npm start
 ```
 
-PowerShell equivalent
+This starts a sample workspace at http://127.0.0.1:8319/ and prints a key for this run. For real data, choose a long random key and keep it private:
 
-```powershell
-$env:SERVICE_KEY = python -c "import secrets;print(secrets.token_urlsafe(40))"
-$env:DEMO = "1"
-$env:MODULE_DB = "data/demo.db"
-python -m bloom_financial_communication
+```sh
+MODE=live SERVICE_KEY="paste-32-or-more-characters" npm start
 ```
 
-The server binds to `127.0.0.1:8319`. Set `PORT` to change it. Check `GET /healthz` for module identity. In a private application, configure a durable random service key, set `DEMO=0`, and use a separate database for real data. Keep the service on a private network.
+Add `BIND=0.0.0.0` to reach it from a phone on the same network, then open `http://<this computer's address>:8319/`. Everyone with the key can read and change the data. Outside your own network, put it behind HTTPS.
 
-| Endpoint | Operation |
-| --- | --- |
-| GET /v1/schema | Record JSON schema |
-| POST /v1/ingest | Atomically validate and save a JSON array |
-| GET /v1/view | Return records and summary with optional entity, limit and offset |
+**In your own code:**
 
-Send `Authorization: Bearer <SERVICE_KEY>` for all data endpoints. The maximum page size is 5,000. Aggregates cover the returned page. The REST wrapper in `runtime.py` ships with this package so you can deploy it independently. Domain changes normally belong in `domain.py`.
+```js
+import { parseBatch } from "./shared/bloom-core.js";
+import { record, summarize } from "./src/index.js";
 
-## Posting to the gateway
-
-Use `POST /api/v1/messages` with a user bearer token and a body such as `{"entity":"IN-0001","text":"Please check the release date."}`. Include `reply_to` for a reply. The private service key is reserved for trusted server processes. It grants full access to the local datastore through the service.
-
-## One fictional record
-
-```json
-{
-  "uid": "demo-19-1",
-  "entity": "IN-0001",
-  "at": "2026-12-30T11:30:00+05:30",
-  "source": "Team",
-  "author": "Dev",
-  "text": "Has the latest TRIVA disclosure been checked against last quarter?"
-}
+const records = parseBatch(record, rows);
+console.log(summarize(records));
 ```
 
-All input timestamps must include a UTC offset. A source URL is optional. Use the same stable company IDs as the central directory. Economic series use country codes. Keep real records and credentials out of commits.
+## What it does
 
-## Delivery
+- Keeps each company's messages in its own room.
+- Groups replies with the message they answer, and refuses a reply to a message in another room.
+- Never changes a saved message.
+- Sends a message once, even if the connection drops and it is sent again.
 
-Pull requests and pushes to main run tests and build a wheel and Docker image. A version tag such as `v0.1.0` also triggers image publication to GitHub Container Registry when the repository has the required permissions. Docker listens on internal port 8300. Mount persistent writable storage at `/state`. See the infrastructure repository for gateway configuration.
+## Real data
+
+Messages stay in your browser, or in the service you run. With the service alone, names are typed by the sender and are not verified. The Bloom dashboard adds the signed-in name.
+
+You can import CSV or JSON on the page. Dates are read day first, a time without a zone is Indian time, and a column such as `revenue (crore)` is converted to rupees.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `src/index.js` | The rules. No network, storage or clock |
+| `src/page.js` | The page |
+| `src/import.js`, `src/kit.js` | File import, saving and forms |
+| `src/sample.json` | Invented sample records |
+| `shared/` | Common Bloom files. Change them in bloom-infrastructure, not here |
+| `server.js` | The optional service |
+
+The service speaks Bloom contract v2: `GET /healthz`, `GET /v2/schema`, `GET /v2/view`, `GET /v2/stream` and `POST /v2/ingest`. Run the tests with `npm test`.
+
+Bloom gives information, not investment advice.
